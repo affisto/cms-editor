@@ -15,6 +15,25 @@
 
 ## 변경을 npm에 배포하기
 
+### 문서 원본과 배포용 가이드 동기화
+
+가이드는 `docs/` 원본을 수정합니다. 각 패키지의 아래 파일은 Git 추적 대상이 아닌 생성물이며 직접 수정한 내용은 다음 동기화에서 덮어씁니다.
+
+| 원본 | 세 패키지에 포함되는 파일 |
+| --- | --- |
+| `docs/customization.md` | `CUSTOMIZATION.md` |
+| `docs/integration.md` | `INTEGRATION.md` |
+| `docs/extensions.md` | `GUIDE.md` |
+| `docs/block-design.md` | `BLOCK_DESIGN.md` |
+
+```sh
+node scripts/sync-package-guides.mjs
+```
+
+동기화 스크립트는 가이드 사이의 링크를 배포 파일명에 맞게 바꾸고 예제 소스 링크를 GitHub 주소로 바꿉니다. `npm run build:packages`와 `npm run build`도 동기화를 실행합니다. 루트와 패키지 `README.md`는 자동 생성하지 않으므로 공개 API 변경 시 함께 수정하세요. 빌드 후 `npm pack --workspace=cms-editor-core --dry-run`으로 포함 파일을 확인할 수 있습니다.
+
+### 릴리스 절차
+
 1. 공개 패키지를 바꾸는 PR에서 `npm run changeset`을 실행합니다. 변경된 패키지를 고르고 버전 증가 종류와 사용자에게 보일 변경 내용을 적습니다. 배포할 필요가 없는 패키지 내부 작업은 `npm run changeset -- --empty`로 의도를 기록합니다.
 2. 생성된 `.changeset/*.md`와 코드 변경을 같은 PR에 넣습니다. CI가 release intent, 패키지 빌드, lint, 타입 검사, 단위 테스트, 격리된 tarball 설치, Chromium E2E를 실행합니다.
 3. PR을 `main`에 병합합니다. `Release`가 동일한 커밋에서 CI를 실행합니다. 배포가 활성화되어 있고 릴리스할 Changeset이 남아 있으면 `changeset-release/main`의 버전 PR을 생성하거나 갱신합니다. `npm run version:packages`가 패키지 버전, 내부 의존성 범위, changelog, `package-lock.json`을 함께 갱신합니다.

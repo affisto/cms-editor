@@ -6,6 +6,7 @@ import {
 } from "./schema";
 import { parseDocument, type CMSDocument, type JSONNode } from "./document";
 import type { DOMOutputSpec } from "prosemirror-model";
+import { sizeClass, type EditorSize } from "./size";
 export const escapeHTML = (value: unknown): string =>
   String(value ?? "").replace(
     /[&<>"']/g,
@@ -15,6 +16,8 @@ export const escapeHTML = (value: unknown): string =>
       ]!,
   );
 export interface RenderOptions {
+  variant?: "document" | "comment";
+  size?: EditorSize;
   extensions?: Extension[];
   idPrefix?: string;
   interactive?: boolean;
@@ -24,6 +27,7 @@ export function renderHTML(
   input: CMSDocument,
   options: RenderOptions = {},
 ): string {
+  const contentSizeClass = sizeClass(options.size);
   const doc = parseDocument(input, options.extensions),
     schema = createSchema(options.extensions),
     prefix = options.idPrefix || doc.id,
@@ -37,6 +41,11 @@ export function renderHTML(
   const render = (n: JSONNode): string => {
     const a = n.attrs || {},
       children = () => n.content?.map(render).join("") || "";
+    const trailingBreak =
+      options.variant === "comment" &&
+      n.content?.[n.content.length - 1]?.type === "hard_break"
+        ? ' data-cms-trailing-break=""'
+        : "";
     const extension = extensions.get(n.type);
     if (extension?.renderHTML)
       return extension.renderHTML(n, {
@@ -57,9 +66,9 @@ export function renderHTML(
       case "doc":
         return children();
       case "paragraph":
-        return `<p>${children() || "<br>"}</p>`;
+        return `<p${trailingBreak}>${children() || "<br>"}</p>`;
       case "heading":
-        return `<h${a.level}>${children()}</h${a.level}>`;
+        return `<h${a.level}${trailingBreak}>${children()}</h${a.level}>`;
       case "blockquote":
         return `<blockquote>${children()}</blockquote>`;
       case "bullet_list":
@@ -117,5 +126,5 @@ export function renderHTML(
       }
     }
   };
-  return `<article class="cms-content">${options.showTitle ? `<h1>${escape(doc.title)}</h1>` : ""}${render(doc.content)}</article>`;
+  return `<article class="cms-content${options.variant === "comment" ? " cms-content--comment" : ""}${contentSizeClass ? ` ${contentSizeClass}` : ""}">${options.showTitle ? `<h1>${escape(doc.title)}</h1>` : ""}${render(doc.content)}</article>`;
 }

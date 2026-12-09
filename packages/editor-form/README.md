@@ -23,6 +23,8 @@ The root entry exports `FormField`, `SubmitButton`, `FormKit`, `fieldBlock`, `fo
 
 Custom field types require consumer-owned answer validation/runtime; these helpers handle the supplied `field` schema. Upload/storage/submission endpoints remain consumer-owned. `extensions` and component maps are mount-time configuration. The built-in `CMSForm` still recreates its DOM when `document` identity changes; `useCMSForm` preserves answers for equivalent document content.
 
+Editor presentation uses the public props and CSS variables of `cms-editor-core` and `cms-editor-react`. Match `variant` and `size` on `CMSEditor` and `CMSRenderer` when showing a static document. `CMSForm` and `mountForm` inherit `RenderOptions`, including `size`, for the initially rendered document body. Form controls keep their own styles. Unlike `CMSEditor`, `CMSForm` does not update its mounted DOM when only the `size` prop changes. Use host CSS variables for live visual changes or `useCMSForm` for an application-owned response UI. See the customization guide below for supported options and their scope.
+
 ## Guides
 
 Each npm package includes these guides in its installed directory. The links open the source on GitHub.

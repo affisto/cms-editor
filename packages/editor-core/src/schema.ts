@@ -1,3 +1,6 @@
+import { safeURL } from "./url";
+export { safeURL } from "./url";
+import { mentionAttrs, mentionFromAttrs } from "./mentions";
 import { Schema, type NodeSpec, type MarkSpec } from "prosemirror-model";
 import type { NodeViewConstructor } from "prosemirror-view";
 import type { JSONNode } from "./document";
@@ -52,31 +55,6 @@ export function resolveExtensions(
     names.add(extension.name);
   }
   return result;
-}
-export function safeURL(value: unknown, image = false): string {
-  if (
-    typeof value !== "string" ||
-    Array.from(value).some(
-      (c) => c.charCodeAt(0) <= 32 || c.charCodeAt(0) === 127,
-    )
-  )
-    return "";
-  if (
-    image &&
-    /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(value)
-  )
-    return value;
-  if (/^https?:\/\//i.test(value)) {
-    try {
-      return new URL(value).href;
-    } catch {
-      return "";
-    }
-  }
-  if (!image && /^mailto:[^<>"\s]+$/i.test(value)) return value;
-  if (/^\/(?!\/)/.test(value) || (!image && /^#[\w-]+$/.test(value)))
-    return value;
-  return "";
 }
 const identity = { id: { default: null } };
 export function createSchema(extensions: Extension[] = []): Schema {
@@ -247,6 +225,58 @@ export function createSchema(extensions: Extension[] = []): Schema {
       toDOM: (n) => ["details", ["summary", n.attrs.title], ["div", 0]],
     },
     text: { group: "inline" },
+    mention: {
+      inline: true,
+      group: "inline",
+      atom: true,
+      attrs: {
+        type: {},
+        entityId: {},
+        label: {},
+        trigger: {},
+        href: { default: null },
+      },
+      leafText: (node) => `${node.attrs.trigger}${node.attrs.label}`,
+      parseDOM: [
+        {
+          tag: "[data-cms-mention]",
+          priority: 60,
+          getAttrs(dom) {
+            try {
+              return mentionAttrs({
+                type: dom.getAttribute("data-mention-type") || "",
+                id: dom.getAttribute("data-mention-id") || "",
+                label: dom.getAttribute("data-mention-label") || "",
+                trigger: dom.getAttribute("data-mention-trigger") || "",
+                ...(dom.hasAttribute("href")
+                  ? { href: dom.getAttribute("href") || "" }
+                  : {}),
+              });
+            } catch {
+              return false;
+            }
+          },
+        },
+      ],
+      toDOM(node) {
+        const mention = mentionFromAttrs(node.attrs);
+        return [
+          mention.href ? "a" : "span",
+          {
+            class: "cms-mention",
+            "data-cms-mention": "",
+            "data-mention-type": mention.type,
+            "data-mention-id": mention.id,
+            "data-mention-label": mention.label,
+            "data-mention-trigger": mention.trigger,
+            ...(mention.href
+              ? { href: mention.href, rel: "noopener noreferrer" }
+              : {}),
+          },
+          `${mention.trigger}${mention.label}`,
+        ];
+      },
+    },
     hard_break: {
       inline: true,
       group: "inline",
@@ -282,7 +312,7 @@ export function createSchema(extensions: Extension[] = []): Schema {
       inclusive: false,
       parseDOM: [
         {
-          tag: "a[href]",
+          tag: "a[href]:not([data-cms-mention])",
           getAttrs: (dom) => {
             const href = safeURL(dom.getAttribute("href"));
             return href ? { href } : false;

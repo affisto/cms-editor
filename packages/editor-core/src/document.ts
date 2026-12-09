@@ -1,4 +1,5 @@
 import type { Node as PMNode, Schema } from "prosemirror-model";
+import { mentionFromAttrs } from "./mentions";
 import {
   createSchema,
   resolveExtensions,
@@ -146,6 +147,7 @@ export function parseDocument(
     }
     if (raw.type === "toggle")
       assert(typeof a.title === "string", "토글 제목이 올바르지 않습니다.");
+    if (raw.type === "mention") mentionFromAttrs(a);
     const extension = resolved.find((e) => e.name === raw.type);
     for (const key of extension?.uniqueAttributes || []) {
       const value = a[key];
