@@ -55,10 +55,13 @@ node scripts/sync-package-guides.mjs
 
 4. GitHub의 **Settings → Secrets and variables → Actions → Variables**에 `NPM_RELEASE_ENABLED=true`를 추가합니다. **Actions → Release → Run workflow**에서 `main`을 선택하면 다음 push를 기다리지 않고 버전 PR을 열 수 있습니다. `release.yml`은 GitHub-hosted runner에서 npm 11.5.1과 OIDC를 사용합니다.
 
-버전 PR의 CI를 승인 없이 시작하려면 `affisto/cms-editor`의 **Contents**와 **Pull requests**에 읽기 및 쓰기 권한이 있는 GitHub fine-grained PAT를 `RELEASE_PR_TOKEN` Actions secret에 추가합니다. 이 선택 설정은 GitHub 인증에만 사용합니다. npm 배포는 계속 OIDC로 인증합니다. [GitHub fine-grained PAT](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token)
+기본 GitHub 인증은 작업에 발급되는 `GITHUB_TOKEN`을 사용합니다. 버전 PR의 CI를 승인 없이 시작하려면 `affisto/cms-editor`의 **Contents**와 **Pull requests**에 읽기 및 쓰기 권한이 있는 GitHub fine-grained PAT를 `RELEASE_PR_TOKEN` Actions secret에 추가하고 repository variable `RELEASE_USE_PAT=true`를 설정합니다. 비밀값이 있다는 이유만으로 선택적 PAT를 사용하지 않습니다. 이 선택 설정은 GitHub 인증에만 사용하며 npm 배포는 계속 OIDC로 인증합니다. [GitHub fine-grained PAT](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token)
 
 ## 검증 및 재시도하기
 
 로컬에서 `npm ci`와 `npm run test:packages`로 배포 파일을 확인합니다. tarball을 임시 프로젝트에 설치해 패키지 엔트리와 문서를 검사합니다. 버전 변경 결과는 깨끗한 임시 체크아웃에서 `npm run version:packages`를 실행해 볼 수 있습니다. 두 확인의 범위는 로컬 파일과 버전 변경이며, OIDC 인증과 실제 npm 배포는 GitHub의 성공한 `Release` 실행에서 확인합니다.
 
 일부 패키지만 배포된 경우 실패한 `Release` 실행의 로그에서 원인을 해결하고 같은 실행을 재시도합니다. Changesets는 npm에 이미 있는 버전을 건너뛰고 해당 커밋에 남은 버전을 배포합니다. `npm view <패키지>@<버전> version`으로 세 패키지의 버전을 확인합니다. npm에는 버전이 있고 Git 태그 또는 GitHub Release가 누락됐다면, 배포한 커밋과 일치하는지 확인하고 누락된 태그나 릴리스만 복구합니다.
+
+
+선택적 PAT를 사용한 checkout에서 인증 오류가 나면 `RELEASE_USE_PAT=false`로 기본 토큰 경로를 선택하세요. 기존 비밀값을 삭제할 필요는 없습니다. 기본 토큰으로 버전 PR을 자동 생성하려면 앞서 설명한 Actions의 PR 생성 권한을 켜야 합니다. 자동 생성이 막힌 경우에도 `npm run version:packages`로 버전과 changelog를 생성한 뒤 검증된 버전 PR을 직접 만들 수 있습니다.
