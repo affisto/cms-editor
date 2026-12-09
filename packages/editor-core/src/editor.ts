@@ -53,6 +53,15 @@ import {
 import { createSlashMenuPlugin } from "./slash-menu";
 import { createInspector, type InspectorMode } from "./inspector";
 import { createBlockHandles } from "./block-handles";
+import { toolbarIcon } from "./toolbar-icons";
+import {
+  createMentionMenuPlugin,
+  insertMention as insertMentionAtSelection,
+  type MentionSource,
+} from "./mention-menu";
+import type { Mention } from "./mentions";
+import { sizeClass, type EditorSize } from "./size";
+export type { MentionSource } from "./mention-menu";
 import {
   newId,
   normalizeNodeIds,
@@ -113,6 +122,10 @@ export interface SelectedBlock {
 }
 export interface EditorOptions {
   document: CMSDocument;
+  /** Mount-time UI preset. Comment keeps the document schema and uses inline formatting tools. */
+  variant?: "document" | "comment";
+  size?: EditorSize;
+  mentions?: MentionSource[];
   onChange?: (document: CMSDocument) => void;
   onSelection?: (block: SelectedBlock | null) => void;
   extensions?: Extension[];
@@ -120,7 +133,7 @@ export interface EditorOptions {
   allowedBlocks?: string[];
   inspectorElement?: HTMLElement;
   inspectorMode?: InspectorMode;
-  /** Opt in to the fixed toolbar. The default editor uses inline controls and shortcuts. */
+  /** Defaults to true for comment and false for document. */
   showToolbar?: boolean;
   uploadImage?: (
     file: File,
@@ -156,6 +169,13 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 export function createEditor(host: HTMLElement, options: EditorOptions) {
+  let currentSizeClass = sizeClass(options.size);
+  const mentionPlugin = options.mentions?.length
+    ? createMentionMenuPlugin(options.mentions)
+    : null;
+  const isComment = options.variant === "comment";
+  const allowedBlocks =
+    options.allowedBlocks ?? (isComment ? ["paragraph"] : undefined);
   const extensions = resolveExtensions(options.extensions);
   const schema = createSchema(options.extensions);
   let blockHandles: ReturnType<typeof createBlockHandles> | undefined;
@@ -166,13 +186,15 @@ export function createEditor(host: HTMLElement, options: EditorOptions) {
     toolbar = el("div", "cms-toolbar"),
     surface = el("div", "cms-surface"),
     notice = el("p", "cms-notice");
-  if (options.showToolbar) shell.append(toolbar);
+  if (isComment) shell.classList.add("cms-editor--comment");
+  if (currentSizeClass) shell.classList.add(currentSizeClass);
+  if (options.showToolbar ?? isComment) shell.append(toolbar);
   shell.append(surface, notice);
   const inspectorUI = createInspector({
     container: shell,
-    externalHost: options.inspectorElement,
+    externalHost: isComment ? undefined : options.inspectorElement,
     mode:
-      options.inspectorMode ||
+      (isComment ? "popover" : options.inspectorMode) ||
       (options.inspectorElement ? "inline" : "popover"),
     returnFocus: () => {
       if (!destroyed) view.focus();
@@ -189,10 +211,10 @@ export function createEditor(host: HTMLElement, options: EditorOptions) {
   host.append(shell);
   notice.setAttribute("role", "status");
   const choices = getBlockChoices(options.extensions).filter(
-    (c) => !options.allowedBlocks || options.allowedBlocks.includes(c.type),
+    (c) => !allowedBlocks || allowedBlocks.includes(c.type),
   );
   const allowed = (type: string) =>
-    !options.allowedBlocks || options.allowedBlocks.includes(type);
+    !allowedBlocks || allowedBlocks.includes(type);
   const button = (label: string, fn: () => void, text = label) => {
     const b = el("button", "cms-tool", text);
     b.type = "button";
@@ -373,7 +395,7 @@ export function createEditor(host: HTMLElement, options: EditorOptions) {
     view.focus();
   }
   function openPalette() {
-    if (palette || destroyed) return;
+    if (isComment || palette || destroyed) return;
     const panel = el("dialog", "cms-palette");
     const close = () => {
       panel.remove();
@@ -493,7 +515,10 @@ export function createEditor(host: HTMLElement, options: EditorOptions) {
     );
     shell.append(dialog);
     input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") apply();
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        apply();
+      }
     });
     dialog.addEventListener(
       "close",
@@ -509,9 +534,10 @@ export function createEditor(host: HTMLElement, options: EditorOptions) {
   const markButtons = new Map<string, HTMLButtonElement>();
   toolbar.setAttribute("role", "toolbar");
   toolbar.setAttribute("aria-label", "편집 도구");
-  toolbar.append(
-    button(options.labels?.add || "블록 추가", openPalette, "+ 블록 추가"),
-  );
+  if (!isComment)
+    toolbar.append(
+      button(options.labels?.add || "블록 추가", openPalette, "+ 블록 추가"),
+    );
   const undoButton = button(
       options.labels?.undo || "실행 취소",
       () => run(undo),
@@ -522,18 +548,33 @@ export function createEditor(host: HTMLElement, options: EditorOptions) {
       () => run(redo),
       "↷",
     );
-  toolbar.append(undoButton, redoButton);
-  for (const [mark, label, display] of [
-    ["strong", options.labels?.bold || "굵게", "B"],
-    ["em", options.labels?.italic || "기울임", "I"],
-    ["strike", options.labels?.strike || "취소선", "S"],
-    ["code", "인라인 코드", "<>"],
-  ]) {
-    const b = button(label, () => run(toggleMark(schema.marks[mark])), display);
-    markButtons.set(mark, b);
+  if (!isComment) toolbar.append(undoButton, redoButton);
+  undoButton.classList.add("cms-tool-icon");
+  redoButton.classList.add("cms-tool-icon");
+  const marks = [
+    { name: "strong", label: options.labels?.bold || "굵게", display: "B" },
+    { name: "em", label: options.labels?.italic || "기울임", display: "I" },
+    { name: "strike", label: options.labels?.strike || "취소선", display: "S" },
+    { name: "code", label: "인라인 코드", display: "<>" },
+  ] satisfies {
+    name: Parameters<typeof toolbarIcon>[0];
+    label: string;
+    display: string;
+  }[];
+  for (const { name, label, display } of marks) {
+    const b = button(label, () => run(toggleMark(schema.marks[name])), display);
+    b.classList.add("cms-tool-icon");
+    if (isComment) b.replaceChildren(toolbarIcon(name));
+    markButtons.set(name, b);
     toolbar.append(b);
   }
-  toolbar.append(button(options.labels?.link || "링크", linkDialog, "↗"));
+  const linkButton = button(options.labels?.link || "링크", linkDialog, "↗");
+  linkButton.classList.add("cms-tool-icon");
+  if (isComment) {
+    linkButton.replaceChildren(toolbarIcon("link"));
+    markButtons.set("link", linkButton);
+  }
+  toolbar.append(linkButton);
   const format = el("select", "cms-format");
   format.setAttribute("aria-label", "텍스트 종류");
   for (const [value, label] of [
@@ -557,7 +598,35 @@ export function createEditor(host: HTMLElement, options: EditorOptions) {
         ),
       );
   });
-  toolbar.append(format, inspectorUI.trigger);
+  if (!isComment) toolbar.append(format, inspectorUI.trigger);
+  if (isComment) {
+    const buttons = [...markButtons.values()];
+    buttons.forEach((b, index) => {
+      b.tabIndex = index === 0 ? 0 : -1;
+      b.addEventListener("focus", () => {
+        buttons.forEach((item) => {
+          item.tabIndex = item === b ? 0 : -1;
+        });
+      });
+      b.addEventListener("keydown", (event) => {
+        if (event.isComposing) return;
+        const next =
+          event.key === "ArrowRight"
+            ? (index + 1) % buttons.length
+            : event.key === "ArrowLeft"
+              ? (index + buttons.length - 1) % buttons.length
+              : event.key === "Home"
+                ? 0
+                : event.key === "End"
+                  ? buttons.length - 1
+                  : undefined;
+        if (next !== undefined) {
+          event.preventDefault();
+          buttons[next].focus();
+        }
+      });
+    });
+  }
   function atomicView(
     initial: PMNode,
     nodeView: EditorView,
@@ -586,7 +655,7 @@ export function createEditor(host: HTMLElement, options: EditorOptions) {
         "설정",
       );
       settings.classList.add("cms-atomic-settings");
-      dom.append(settings);
+      if (!isComment) dom.append(settings);
       if (current.type.name === "image") {
         if (a.src) {
           const image = el("img");
@@ -648,16 +717,19 @@ export function createEditor(host: HTMLElement, options: EditorOptions) {
     Tab: listIndent(),
     "Shift-Tab": listIndent(true),
     "Alt-ArrowUp": () => {
+      if (isComment) return false;
       const s = selected();
       if (s) moveBlock(s.index, s.index - 1);
       return true;
     },
     "Alt-ArrowDown": () => {
+      if (isComment) return false;
       const s = selected();
       if (s) moveBlock(s.index, s.index + 1);
       return true;
     },
     "Mod-Shift-k": () => {
+      if (isComment) return false;
       openPalette();
       return true;
     },
@@ -682,7 +754,8 @@ export function createEditor(host: HTMLElement, options: EditorOptions) {
   if (allowed("code_block"))
     rules.push(textblockTypeInputRule(/^```$/, schema.nodes.code_block));
   const plugins = [
-    createSlashMenuPlugin(choices),
+    ...(mentionPlugin ? [mentionPlugin] : []),
+    ...(isComment ? [] : [createSlashMenuPlugin(choices)]),
     inputRules({ rules }),
     keymap(keys),
     keymap(baseKeymap),
@@ -726,7 +799,9 @@ export function createEditor(host: HTMLElement, options: EditorOptions) {
                 Decoration.node(pos, pos + n.nodeSize, {
                   "data-placeholder":
                     options.placeholder ||
-                    "내용을 입력하거나 '/'로 블록을 추가하세요.",
+                    (isComment
+                      ? "코멘트를 입력하세요."
+                      : "내용을 입력하거나 '/'로 블록을 추가하세요."),
                 }),
               );
           });
@@ -742,7 +817,7 @@ export function createEditor(host: HTMLElement, options: EditorOptions) {
       plugins,
     }),
     attributes: {
-      class: "cms-content",
+      class: isComment ? "cms-content cms-content--comment" : "cms-content",
       "aria-label": "콘텐츠 편집",
       role: "textbox",
       "aria-multiline": "true",
@@ -835,16 +910,17 @@ export function createEditor(host: HTMLElement, options: EditorOptions) {
       return false;
     },
   });
-  blockHandles = createBlockHandles({
-    view,
-    container: surface,
-    select: selectBlock,
-    move: moveBlock,
-    duplicate,
-    remove,
-    settings: () => inspectorUI.open("block"),
-    beforeMenu: () => inspectorUI.close(),
-  });
+  if (!isComment)
+    blockHandles = createBlockHandles({
+      view,
+      container: surface,
+      select: selectBlock,
+      move: moveBlock,
+      duplicate,
+      remove,
+      settings: () => inspectorUI.open("block"),
+      beforeMenu: () => inspectorUI.close(),
+    });
   async function upload(file: File) {
     const cur = selected();
     if (!cur || cur.node.type !== "image") return;
@@ -979,7 +1055,7 @@ export function createEditor(host: HTMLElement, options: EditorOptions) {
       key = JSON.stringify(cur);
     if (key !== inspectorKey) {
       inspectorKey = key;
-      paintInspector(cur);
+      if (!isComment) paintInspector(cur);
       options.onSelection?.(cur);
     }
     inspectorUI.refresh();
@@ -1004,18 +1080,34 @@ export function createEditor(host: HTMLElement, options: EditorOptions) {
   return {
     view,
     getDocument,
+    setSize(size?: EditorSize) {
+      const nextClass = sizeClass(size);
+      if (nextClass === currentSizeClass) return;
+      if (currentSizeClass) shell.classList.remove(currentSizeClass);
+      if (nextClass) shell.classList.add(nextClass);
+      currentSizeClass = nextClass;
+      view.updateState(view.state);
+      updateUI();
+    },
+    insertMention(value: Mention) {
+      return !destroyed && insertMentionAtSelection(view, value);
+    },
     insert,
     selectBlock,
     moveBlock,
     duplicate,
     remove,
     openPalette,
-    openInspector: inspectorUI.open,
+    openInspector(source?: "toolbar" | "block") {
+      if (!isComment) inspectorUI.open(source);
+    },
     closeInspector() {
       inspectorUI.close();
       blockHandles?.close();
     },
-    setInspectorMode: inspectorUI.setMode,
+    setInspectorMode(mode: InspectorMode) {
+      if (!isComment) inspectorUI.setMode(mode);
+    },
     uploadImage: upload,
     updateBlock(patch: Record<string, unknown>) {
       const s = selected();

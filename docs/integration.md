@@ -70,6 +70,8 @@ Vue의 `onMounted`/`onBeforeUnmount`, Svelte의 `onMount` cleanup, Angular의 vi
 | `getDocument()`            | 저장 가능한 v1 문서 스냅샷                                  |
 | `setDocument(document)`    | 검증 후 전체 교체, 실행 취소 기록 초기화, `onChange` 미발생 |
 | `setTitle(title)`          | 메타 제목 변경, `onChange` 발생                             |
+| `setSize(size?)`           | `sm`·`md`·`lg`로 표시 크기 변경; 생략하면 구성 기본값 복원. 문서·선택·기록 유지, `onChange` 미발생 |
+| `insertMention(mention)`   | 현재 선택 위치에 인라인 태그 삽입; 삽입할 수 없는 위치면 `false` 반환 |
 | `insert(type, attrs?)`     | 현재 최상위 블록 다음에 삽입; 빈 문단이면 대체              |
 | `selectBlock(index)`       | 최상위 블록 선택                                            |
 | `getSelected()`            | 현재 최상위 블록의 index, 위치, JSON                        |
@@ -87,7 +89,165 @@ Vue의 `onMounted`/`onBeforeUnmount`, Svelte의 `onMount` cleanup, Angular의 vi
 
 블록 추가는 빈 문단에서 `/`를 입력하면 커서에 붙는 팝오버가 열립니다. 본문에서 `/검색어`를 입력하면 추천·기본 블록·폼 블록 메뉴가 즉시 필터링됩니다. 방향키와 Enter로 선택하는 동안 본문 포커스를 유지하고, 선택하면 `/검색어`를 해당 블록으로 바꿉니다. Esc·메뉴 닫기·바깥 클릭으로 취소하면 입력한 텍스트는 그대로 유지됩니다. 화면 아래에서는 위로 펼쳐지며 스크롤·화면 크기에 맞춰 위치를 보정합니다. 전체 메뉴는 Ctrl/⌘+Shift+K, 실행 취소는 Ctrl/⌘+Z, 다시 실행은 Ctrl/⌘+Shift+Z입니다. Alt+위/아래는 최상위 블록 이동이며 목록 안에서는 Tab/Shift+Tab으로 중첩을 변경합니다. 제목 입력 규칙은 `# `부터 `### `까지입니다.
 
-`extensions`, `allowedBlocks`, `nodeViews`, `inspectorElement`는 생성 시 설정입니다. React에서는 이 설정을 변경할 때 `key`를 바꿔 새 인스턴스를 만드세요. 문서 메타 제목과 호스트의 외부 UI 상태는 본문 실행 취소 기록에 포함되지 않습니다.
+`variant`, `showToolbar`, `extensions`, `allowedBlocks`, `nodeViews`, 외부 설정 호스트와 `mentions`의 종류·시작 문자·표시 이름은 생성 시 설정입니다. React의 `components`도 같은 수명을 가집니다. 이 구성을 변경할 때는 현재 문서를 유지하고 `key`를 바꿔 새 인스턴스를 만드세요.
+
+`size`와 `inspectorMode`는 재마운트 없이 바꿀 수 있습니다. 크기만 바꿀 때 `key`를 변경하면 실행 취소 기록을 잃게 되므로 `size` prop 또는 `setSize()`를 사용하세요. `document` prop으로 다른 문서를 전달하면 `setDocument()`와 같이 전체 교체하며 기록을 초기화합니다. 문서 메타 제목과 호스트의 외부 UI 상태는 본문 실행 취소 기록에 포함되지 않습니다.
+
+## 코멘트 에디터
+
+짧은 댓글 입력에는 `variant: "comment"`를 사용하세요. 굵게·기울임·취소선·인라인 코드·링크의 다섯 아이콘과 작은 입력 영역을 제공합니다. 버튼은 접근성 이름, 선택 상태와 툴팁을 가지며, 툴바에서 좌우 방향키 또는 Home/End로 이동할 수 있습니다.
+
+```tsx
+"use client";
+
+import { useState } from "react";
+import type { CMSDocument } from "cms-editor-core";
+import { CMSEditor, CMSRenderer } from "cms-editor-react";
+import "cms-editor-core/style.css";
+
+export function CommentEditor({
+	initial,
+	onSave,
+}: {
+	initial: CMSDocument;
+	onSave: (document: CMSDocument) => void;
+}) {
+	const [document, setDocument] = useState(initial);
+	return (
+		<>
+			<CMSEditor
+				variant="comment"
+				document={document}
+				onChange={setDocument}
+			/>
+			<button type="button" onClick={() => onSave(document)}>등록</button>
+			<CMSRenderer variant="comment" document={document} />
+		</>
+	);
+}
+```
+
+`initial`은 한 번 생성한 `createDocument()` 또는 `parseDocument(savedJSON)` 결과를 전달합니다. SSR에서는 서버와 클라이언트가 같은 초기 문서를 사용해야 합니다. 빈 코멘트 검사, 등록 중 상태, 저장 API와 등록 후 초기화는 서비스에서 처리하세요. [실행 예제](../apps/docs/app/examples/comment/page.tsx)는 빈 등록 방지와 등록 후 초기화를 포함합니다.
+
+React 없는 환경에서도 같은 옵션을 사용합니다.
+
+```ts
+import { createDocument } from "cms-editor-core";
+import { createEditor } from "cms-editor-core/browser";
+import "cms-editor-core/style.css";
+
+const editor = createEditor(element, {
+	variant: "comment",
+	document: createDocument(),
+	onChange: (document) => updateDraft(document),
+});
+// 등록 버튼에서 editor.getDocument()를 저장합니다.
+// 화면 해제 시 editor.destroy()를 호출합니다.
+```
+
+- 툴바는 기본 표시됩니다. `showToolbar: false`로 숨길 수 있습니다.
+- 블록 핸들, 슬래시 메뉴, 전체 블록 추가 창, 제목 선택과 블록 설정 UI는 제공하지 않습니다. 기본 삽입 종류는 본문입니다.
+- Enter와 Shift+Enter는 줄바꿈입니다. 자동 제출 단축키는 없으며 실행 취소·다시 실행은 기존 단축키를 사용합니다.
+- `variant`와 `showToolbar`는 생성 시 설정입니다. React에서 변경할 때는 문서를 유지하고 `key`를 바꾸세요.
+- 코멘트 구성은 화면과 삽입 기능을 조정합니다. 전체 스키마를 유지하므로 기존 문서와 붙여넣기에는 다른 블록이 포함될 수 있습니다. 허용할 콘텐츠 종류는 저장 경계에서 검증하세요.
+- 저장은 기존 `CMSDocument` JSON을 사용합니다. 읽기 화면에도 `<CMSRenderer variant="comment" document={document} />` 또는 `renderHTML(document, { variant: "comment" })`를 지정하면 편집 중 글자 크기·줄 높이·문단 간격·줄바꿈을 유지합니다. 별도 폼 패키지나 새 데이터 형식은 필요하지 않습니다.
+
+## 표시 크기 변경
+
+`CMSEditor`와 `CMSRenderer`에 같은 `size="sm" | "md" | "lg"`를 전달하세요. `EditorSize` 타입은 `cms-editor-core`에서 가져옵니다. React의 `size` prop 변경과 바닐라의 `editor.setSize(size)`는 문서·선택 영역·실행 취소 기록을 유지하며 내용 변경 이벤트를 발생시키지 않습니다. 재마운트할 필요가 없습니다.
+
+```tsx
+<CMSEditor variant="comment" size={size} document={document} onChange={setDocument} />
+<CMSRenderer variant="comment" size={size} document={document} />
+```
+
+```ts
+const editor = createEditor(element, { document, variant: "comment", size: "sm" });
+editor.setSize("lg");
+const html = renderHTML(document, { variant: "comment", size: "lg" });
+editor.setSize(); // 구성의 기존 기본 크기로 복원
+```
+
+크기를 생략하면 기존 구성의 기본값을 사용합니다. 문서 구성의 생략값은 명시적인 `md`와 다릅니다. 호스트나 공통 조상에 지정한 공개 CSS 변수는 프리셋보다 우선합니다. 크기와 스타일은 `CMSDocument`에 포함하지 않습니다. [프리셋 표·공개 변수·상속 규칙](customization.md#크기-프리셋과-글-간격)을 참고하세요.
+
+## 사람과 업무 태그
+
+`mentions`에 검색 소스를 연결하면 `@김`처럼 입력할 때 후보가 나타납니다. 사람과 업무의 종류·시작 문자·검색 함수는 사용하는 서비스에서 정합니다. 코멘트와 문서 구성 모두 지원합니다.
+
+```tsx
+import type { MentionSource } from "cms-editor-core/browser";
+
+const mentions: MentionSource[] = [
+	{
+		type: "person",
+		trigger: "@",
+		label: "사람",
+		search: (query) => people.filter((person) => person.label.includes(query)),
+	},
+	{
+		type: "task",
+		trigger: "#",
+		label: "업무",
+		search: (query) => tasks.filter((task) => task.label.includes(query)),
+	},
+];
+
+<CMSEditor variant="comment" document={document} onChange={setDocument} mentions={mentions} />;
+// Vanilla: createEditor(element, { document, variant: "comment", mentions });
+```
+
+각 검색 결과는 `{ id, label, description?, href? }`입니다. `id`는 서비스의 안정적인 사용자·업무 ID, `label`은 표시 이름입니다. 선택한 결과는 텍스트와 분리된 인라인 태그로 저장합니다. `description`은 검색 후보에만 표시합니다. `href`를 제공하면 게시 화면에서 링크로 표시합니다.
+
+서버 검색에서는 전달받은 `signal`을 `fetch`에 연결하세요. 검색어가 바뀌거나 메뉴가 닫히면 요청을 취소하며 늦게 도착한 결과는 무시합니다. 검색 중·빈 결과·검색 실패 상태는 에디터에서 표시합니다.
+
+```ts
+import { parseMention } from "cms-editor-core";
+import type { MentionSource } from "cms-editor-core/browser";
+
+const peopleSource: MentionSource = {
+	type: "person",
+	trigger: "@",
+	label: "사람",
+	async search(query, { signal }) {
+		const response = await fetch(`/api/people?q=${encodeURIComponent(query)}`, { signal });
+		if (!response.ok) throw new Error("사람을 검색하지 못했습니다.");
+		const data: unknown = await response.json();
+		if (!Array.isArray(data)) throw new Error("검색 결과가 올바르지 않습니다.");
+		return data.map((item: unknown) => {
+			if (!item || typeof item !== "object") throw new Error("검색 항목이 올바르지 않습니다.");
+			const { id, label, href } = parseMention({ ...item, type: "person", trigger: "@" });
+			return { id, label, href };
+		});
+	},
+};
+```
+
+태그의 저장 데이터와 사용하는 API는 다음과 같습니다.
+
+```ts
+import { collectMentions } from "cms-editor-core";
+
+// 자체 사람·업무 선택창에서도 현재 선택 위치에 삽입할 수 있습니다.
+editor.insertMention({
+	type: "person", id: "user-42", label: "김민지", trigger: "@", href: "/people/user-42",
+});
+
+const document = editor.getDocument();
+const targets = collectMentions(document);
+// [{ type: "person", id: "user-42", label: "김민지", trigger: "@", href: "/people/user-42" }]
+```
+
+JSON 노드 타입은 `mention`이고 속성에는 `type`, `entityId`, `label`, `trigger`, `href`가 들어갑니다. 공개 API의 `id`가 저장 속성의 `entityId`에 대응합니다. 같은 대상을 여러 번 태그해도 ID는 유지하며 `collectMentions`는 종류와 ID 조합으로 중복을 제거합니다. 저장된 태그의 검증·렌더링에는 검색 소스를 다시 등록할 필요가 없습니다. HTML 복사·가져오기에서도 대상 정보가 유지되며 일반 텍스트 복사는 `@김민지`처럼 표시합니다.
+
+- 시작 문자는 공백이 아닌 기호 하나이며 종류와 시작 문자는 소스마다 고유해야 합니다. `/`는 블록 추가 명령에 예약되어 검색 소스에 등록할 수 없습니다.
+- 문단 시작이나 공백·줄바꿈 뒤에서 검색합니다. 이메일 주소, 인라인 코드와 코드 블록에서는 검색하지 않습니다. 검색어의 공백은 검색을 종료합니다.
+- 방향키로 후보를 이동하고 Enter로 선택합니다. Esc는 입력한 글자를 유지하고 닫습니다. 한글 조합 중 Enter는 후보를 선택하지 않습니다.
+- 검색 결과는 최대 50개를 표시합니다. 선택하면 태그 뒤에 공백을 추가합니다. 일반 입력과 마찬가지로 실행 취소·다시 실행이 가능합니다.
+- `mentions`의 종류·시작 문자·표시 이름은 생성 시 설정입니다. React에서 구성을 바꾸려면 `key`를 변경하세요. 검색 함수는 다시 렌더링한 최신 함수를 사용합니다.
+- `insertMention()`은 코드 영역처럼 태그를 넣을 수 없는 위치에서는 `false`를 반환합니다. 잘못된 대상 정보와 안전하지 않은 URL에는 오류를 던집니다.
+- 태그만 있는 코멘트도 내용으로 취급하세요. 빈 내용 검사에 텍스트뿐 아니라 `collectMentions(document).length`도 사용할 수 있습니다.
+
+알림 전송, 대상 접근 권한과 저장은 서비스의 책임입니다. 클라이언트가 보낸 대상 ID를 서버에서 검증한 다음 `collectMentions` 결과를 알림이나 업무 연결에 사용하세요. 에디터 자체는 알림을 보내지 않습니다.
 
 ## 폼 실행과 서비스 제출
 
@@ -283,7 +443,9 @@ const callout: BlockExtension = {
 
 ## 사이드 패널 없이 사용하기
 
-상단 편집 툴바는 기본적으로 표시하지 않습니다. 기존 고정 툴바가 필요한 통합에서는 생성 옵션 또는 React prop에 `showToolbar: true`를 지정할 수 있습니다. 별도 `inspectorElement`를 전달하지 않으면 블록 설정이 팝오버로 열립니다. 질문 제목·도움말·입력 안내·선택지·필수 여부·숫자 범위는 질문 블록 안에서 바로 수정합니다. 왼쪽 6점 핸들을 드래그해 순서를 바꾸고, 호버 또는 길게 누르기로 복제·삭제 아이콘 메뉴를 열 수 있습니다. 목록 항목 핸들의 메뉴는 해당 항목에만 적용됩니다. 제출 버튼은 문구를 직접 편집하고 정렬 아이콘으로 배치합니다. 이미지는 블록의 `설정` 버튼으로, 토글은 핸들 메뉴의 설정 아이콘으로 수정합니다.
+문서 구성의 상단 편집 툴바는 기본적으로 표시하지 않습니다. 고정 툴바가 필요한 통합에서는 생성 옵션 또는 React prop에 `showToolbar: true`를 지정할 수 있습니다. 코멘트 구성은 다섯 아이콘 툴바가 기본 표시되며 `showToolbar: false`로 숨깁니다.
+
+문서 구성에서 별도 `inspectorElement`를 전달하지 않으면 블록 설정이 팝오버로 열립니다. 질문 제목·도움말·입력 안내·선택지·필수 여부·숫자 범위는 질문 블록 안에서 바로 수정합니다. 왼쪽 6점 핸들을 드래그해 순서를 바꾸고, 호버 또는 길게 누르기로 복제·삭제 아이콘 메뉴를 열 수 있습니다. 목록 항목 핸들의 메뉴는 해당 항목에만 적용됩니다. 제출 버튼은 문구를 직접 편집하고 정렬 아이콘으로 배치합니다. 이미지는 블록의 `설정` 버튼으로, 토글은 핸들 메뉴의 설정 아이콘으로 수정합니다.
 
 ```tsx
 import { CMSEditor } from "cms-editor-react";

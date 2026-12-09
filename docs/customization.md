@@ -1,8 +1,20 @@
 # 에디터와 폼 디자인 바꾸기
 
+일반적인 조절은 공개 옵션과 프리셋으로 시작하고, 세부 값은 공개 CSS 변수로 지정하세요. 편집기와 읽기 화면은 같은 `variant`, `size`와 테마를 사용합니다. 표시 설정은 문서 JSON에 저장하지 않습니다.
+
+| 바꾸려는 항목 | 사용할 API |
+| --- | --- |
+| 문서 또는 코멘트 구성 | `variant="document"` 또는 `variant="comment"` |
+| 본문·툴바 아이콘·아이콘 버튼 크기 | `size="sm"`, `"md"`, `"lg"` |
+| 글자·아이콘 크기와 글 간격의 개별 값 | 아래의 공개 `--cms-*` 변수 |
+| 색상과 글꼴 | `--color-*`, `--font-body` |
+| 질문 편집 UI 또는 새 블록 | `components`, `extensions`, `nodeViews` |
+
+이 파일은 디자인 가이드 원본입니다. npm 패키지에는 동일한 내용이 `CUSTOMIZATION.md`로 포함됩니다.
+
 ## 색상과 글꼴 적용하기
 
-기본 CSS를 먼저 가져오고 앱의 CSS를 마지막에 가져오세요. FormKit의 기본 UI를 쓰는 경우 폼 CSS도 가져옵니다.
+기본 CSS를 한 번 가져오세요. FormKit의 기본 UI를 쓰는 경우 폼 CSS도 가져옵니다. 호스트에 지정하는 공개 변수는 라이브러리 CSS의 로드 순서와 관계없이 상속됩니다.
 
 ```tsx
 import "cms-editor-core/style.css";
@@ -60,26 +72,99 @@ import "./brand-editor.css";
 
 슬래시 메뉴, 블록 핸들과 팝오버 설정은 편집기 안에서 CSS 변수를 상속합니다. `inspectorRef`나 `inspectorElement`로 외부 설정 패널을 연결하면 해당 요소에도 테마 클래스를 적용하거나 테마가 지정된 공통 요소 안에 두세요.
 
-## 모서리와 간격 조정하기
+## 크기 프리셋과 글 간격
 
-CSS 변수로 바꿀 수 있는 항목은 색상과 글꼴입니다. 모서리, 편집 영역 여백과 질문 간격은 필요한 선택자에 범위를 좁혀 덮어쓰세요.
+`size`는 `"sm" | "md" | "lg"`입니다. 편집기와 읽기 화면에 같은 값을 전달하세요.
 
-```css
-.brand-editor .cms-atomic,
-.brand-editor .cms-form .cms-choice {
-	border-radius: 12px;
-}
+| size | 본문 | 툴바 아이콘 | 아이콘 버튼 |
+| --- | --- | --- | --- |
+| `sm` | 14px | 16px | 36px |
+| `md` | 16px | 20px | 44px |
+| `lg` | 18px | 24px | 48px |
 
-.brand-editor .cms-surface {
-	padding-block: 28px 40px;
-}
+명시한 크기는 문서·코멘트 구성과 화면 너비에 관계없이 같은 값을 사용합니다. `size`를 생략하면 기존 모양을 유지합니다. 코멘트는 본문 16px·아이콘 20px·버튼 44px이며, 문서 본문은 데스크톱 15px·600px 이하 화면 14px입니다. 따라서 문서에서 생략한 값과 명시적인 `md`는 다릅니다.
 
-.brand-editor .cms-form .cms-field {
-	margin-block: 20px;
+```tsx
+"use client";
+
+import { useState } from "react";
+import { CMSEditor, CMSRenderer } from "cms-editor-react";
+import type { CMSDocument, EditorSize } from "cms-editor-core";
+import "cms-editor-core/style.css";
+
+export function CommentComposer({ initial }: { initial: CMSDocument }) {
+	const [document, setDocument] = useState(initial);
+	const [size, setSize] = useState<EditorSize>("md");
+
+	return (
+		<section>
+			<button type="button" onClick={() => setSize("sm")}>작게</button>
+			<button type="button" onClick={() => setSize("md")}>보통</button>
+			<button type="button" onClick={() => setSize("lg")}>크게</button>
+			<CMSEditor variant="comment" size={size}
+				document={document} onChange={setDocument} />
+			<CMSRenderer variant="comment" size={size} document={document} />
+		</section>
+	);
 }
 ```
 
-좁은 화면에서는 왼쪽 여백에 블록 핸들이 놓입니다. 편집 영역의 세로 여백만 바꿀 때는 `padding-block`을 사용해 기본 좌우 여백을 유지하세요. `.cms-*` 선택자를 덮어쓴 뒤에는 좁은 화면에서 핸들 위치와 키보드 포커스 표시를 확인하세요.
+`initial`에는 한 번 생성한 `createDocument()` 또는 저장 값을 검증한 `parseDocument()` 결과를 전달하세요. 서버 렌더링을 사용하면 서버와 클라이언트에 같은 초기 문서를 전달합니다.
+
+`size` prop은 `key`를 바꾸지 않고 갱신하세요. 크기 변경은 문서·선택 영역·실행 취소 기록을 유지하며 `onChange`를 발생시키지 않습니다. 바닐라와 HTML 출력도 같은 크기를 사용합니다.
+
+```ts
+import { createDocument, renderHTML } from "cms-editor-core";
+import { createEditor } from "cms-editor-core/browser";
+import "cms-editor-core/style.css";
+
+const element = document.querySelector<HTMLElement>("#editor");
+if (!element) throw new Error("에디터를 표시할 요소가 없습니다.");
+const editor = createEditor(element, {
+	document: createDocument(), variant: "comment", size: "sm",
+});
+editor.setSize("lg");
+const html = renderHTML(editor.getDocument(), { variant: "comment", size: "lg" });
+editor.setSize(); // 기존 구성의 기본 크기로 돌아갑니다.
+// 화면을 해제할 때 editor.destroy()를 호출하세요.
+```
+
+세부 조정에는 아래 공개 변수를 사용하세요. `px`나 `rem`처럼 편집기와 렌더러에서 동일하게 해석되는 길이를 권장합니다.
+
+| 공개 변수 | 조정 대상 | 생략 시 |
+| --- | --- | --- |
+| `--cms-font-size` | 본문·본문 크기의 UI | 프리셋 또는 구성 기본값 |
+| `--cms-icon-size` | 툴바 아이콘 | 프리셋 또는 기존 아이콘 크기 |
+| `--cms-toolbar-button-size` | 툴바 아이콘 버튼의 너비·높이 | 프리셋 또는 기존 버튼 크기 |
+| `--cms-line-height` | 본문의 줄 높이 | `1.7` |
+| `--cms-paragraph-spacing` | 문단 간격 | 코멘트 `8px`, 문서 `12px`, 문서 목록 안 `4px` |
+
+```css
+.comment-theme {
+	--cms-font-size: 17px;
+	--cms-icon-size: 22px;
+	--cms-toolbar-button-size: 46px;
+	--cms-line-height: 1.8;
+	--cms-paragraph-spacing: 10px;
+}
+```
+
+```tsx
+<section className="comment-theme">
+	<CMSEditor variant="comment" size="sm" document={document} onChange={setDocument} />
+	<CMSRenderer variant="comment" size="sm" document={document} />
+</section>
+```
+
+우선순위는 소비자 공개 변수, 크기 프리셋, 기존 구성 기본값 순서입니다. 위 예제는 `sm`이어도 본문이 17px이며, 이후 `size`를 변경해도 변수 값이 우선합니다. 공통 조상 대신 각 컴포넌트의 `className`이나 바닐라 호스트에 클래스를 지정할 수도 있습니다. 서로 다른 편집기의 프리셋은 분리되며 공통 조상의 공개 변수만 의도적으로 상속합니다.
+
+`--cms-icon-size`와 `--cms-toolbar-button-size`는 툴바의 아이콘 컨트롤에 적용됩니다. 링크 대화상자의 텍스트 버튼에는 정사각형 크기를 강제하지 않습니다. 본문 크기 옵션은 제목 단계의 크기나 커스텀 블록이 직접 지정한 스타일을 일괄 변경하는 옵션이 아닙니다.
+
+`CMSEditor`와 `CMSRenderer`는 실행 중 `size` 변경을 반영합니다. `CMSForm`과 `mountForm`도 `RenderOptions`의 `size`를 받아 처음 만드는 문서 본문에 적용하지만, 입력 컨트롤과 제출 버튼에는 별도의 폼 스타일이 적용됩니다. 현재 `CMSForm`은 `size` prop만 바뀌면 내부 DOM을 갱신하지 않습니다. 답변 작성 중 디자인을 바꾸려면 호스트의 공개 CSS 변수를 사용하고, 응답 UI를 직접 구성하려면 `useCMSForm`을 사용하세요.
+
+표시 설정은 `CMSDocument`에 저장하지 않습니다. 앱의 표시 설정으로 관리하세요. 내부 `.cms-*` 선택자와 `--_cms-*` 변수는 커스터마이징 계약이 아닙니다. 블록 자체의 마크업과 UI를 바꾸려면 아래 컴포넌트 API와 [블록 확장 가이드](extensions.md)를 사용하세요.
+
+크기를 변경해도 차이가 보이지 않으면 호스트나 조상에 설정한 공개 변수를 확인하세요. 변수 값을 제거하면 선택한 프리셋이 다시 적용됩니다. 편집과 출력의 간격이 다르면 두 화면의 `variant`, `size`, 테마 클래스를 함께 확인하세요.
 
 ## 질문과 제출 버튼의 편집 UI 교체하기
 

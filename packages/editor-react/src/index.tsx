@@ -38,6 +38,16 @@ export const CMSEditor = React.forwardRef<EditorInstance, CMSEditorProps>(
       );
       const editor = createEditor(host.current, {
         ...initial.current,
+        mentions: initial.current.mentions?.map((source) => ({
+          ...source,
+          search: (query, options) => {
+            const current = latest.current.mentions?.find(
+              (item) =>
+                item.type === source.type && item.trigger === source.trigger,
+            );
+            return current ? current.search(query, options) : [];
+          },
+        })),
         nodeViews: { ...initial.current.nodeViews, ...bridge.nodeViews },
         inspectorElement: initial.current.inspectorRef?.current || undefined,
         onChange: (doc) => latest.current.onChange?.(doc),
@@ -59,6 +69,9 @@ export const CMSEditor = React.forwardRef<EditorInstance, CMSEditorProps>(
         else if (ref) ref.current = null;
       };
     }, [ref]);
+    React.useEffect(() => {
+      instance.current?.setSize(props.size);
+    }, [props.size]);
     React.useEffect(() => {
       instance.current?.setInspectorMode(
         props.inspectorMode ||
