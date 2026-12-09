@@ -172,7 +172,7 @@ test("tag suggestions fit mobile and support touch selection", async ({
     expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(720);
     await page.screenshot({
       path: "test-results/comment-mentions-mobile.png",
-      fullPage: true,
+      fullPage: false,
     });
     await page.getByRole("option", { name: "@김민지 디자인" }).tap();
     await expect(content.locator(".cms-mention")).toHaveText("@김민지");
